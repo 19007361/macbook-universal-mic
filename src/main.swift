@@ -77,6 +77,10 @@ final class Gate {
     private var devBlock: AudioObjectPropertyListenerBlock?
     private var listening: [AudioDeviceID] = []
     private let elements: [UInt32] = [0, 1, 2, 3, 4]
+    /// Volume keys already saved during the current mute. While muted, apps with
+    /// auto-volume (Zoom) keep nudging the volume up; those values must never
+    /// replace the real one, or unmuting restores a near-silent level.
+    private var savedThisMute: Set<String> = []
 
     init() { muted = UserDefaults.standard.bool(forKey: "muted") }
 
@@ -175,12 +179,21 @@ final class Gate {
                 AudioObjectGetPropertyData(d, &q, 0, nil, &s, &cur)
                 let key = "vol-\(uid)-\(el)"
                 if m {
-                    if cur > 0 { UserDefaults.standard.set(cur, forKey: key) }
+                    // Save only the first real level of this mute, never a re-mute's.
+                    if cur > 0 && !savedThisMute.contains(key) {
+                        UserDefaults.standard.set(cur, forKey: key)
+                        savedThisMute.insert(key)
+                    }
                     var z: Float32 = 0
                     AudioObjectSetPropertyData(d, &q, 0, nil, 4, &z)
-                } else if cur == 0 {
-                    var r = (UserDefaults.standard.object(forKey: key) as? Float32) ?? 0.75
-                    AudioObjectSetPropertyData(d, &q, 0, nil, 4, &r)
+                } else {
+                    // Restore after our own mute (even if an app left a small value
+                    // behind) or if the mic sits at 0. Otherwise leave the live level alone.
+                    if savedThisMute.contains(key) || cur == 0 {
+                        var r = (UserDefaults.standard.object(forKey: key) as? Float32) ?? 0.75
+                        if r != cur { AudioObjectSetPropertyData(d, &q, 0, nil, 4, &r) }
+                    }
+                    savedThisMute.remove(key)
                 }
             }
         }
@@ -750,19 +763,39 @@ let appDelegate = App()
 func selfTest() {
     let g = Gate()
     let original = g.muted
+    // Volume levels per mic element, to check unmute brings back the real level.
+    func vols() -> [Float32] {
+        physicalInputs().flatMap { d in (0...4).compactMap { (el: UInt32) -> Float32? in
+            var q = inAddr(kAudioDevicePropertyVolumeScalar, el)
+            guard canSet(d, &q) else { return nil }
+            var v: Float32 = 0; var s = UInt32(4)
+            AudioObjectGetPropertyData(d, &q, 0, nil, &s, &v)
+            return v
+        } }
+    }
+    let before = original ? nil : vols()
     g.muted = true
     g.start()
     print("gating:", g.gatedNames, "| can't mute:", g.uncontrollable)
     func all() -> Bool { g.devices.filter { g.hasControls($0) }.allSatisfy { g.isSilenced($0) } }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
         print("1. all mics silenced:", all())
-        for d in g.devices { g.setState(d, muted: false) }   // simulate an app unmuting every mic
+        // Simulate an auto-volume app (Zoom) unmuting and nudging every mic to 4%.
+        for d in g.devices {
+            for el: UInt32 in 0...4 {
+                var p = inAddr(kAudioDevicePropertyMute, el)
+                if canSet(d, &p) { var v: UInt32 = 0; AudioObjectSetPropertyData(d, &p, 0, nil, 4, &v) }
+                var q = inAddr(kAudioDevicePropertyVolumeScalar, el)
+                if canSet(d, &q) { var v: Float32 = 0.04; AudioObjectSetPropertyData(d, &q, 0, nil, 4, &v) }
+            }
+        }
         print("2. right after fake unmute, all silenced:", all())
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
             print("3. after enforcement, all silenced:", all())
             g.muted = false
             g.apply()
             print("4. after unmute, any mic silenced:", g.devices.contains { g.hasControls($0) && g.isSilenced($0) })
+            if let before { print("4b. volumes back to pre-mute levels:", vols() == before, before, "->", vols()) }
             g.muted = original
             g.apply()
             print("5. restored original state (muted=\(original)), all silenced:", all())

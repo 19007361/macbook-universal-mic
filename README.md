@@ -70,7 +70,17 @@ signing note at the top of `build.sh`.
 
 ## Good to know
 
+> [!WARNING]
+> **Chrome / Google Meet may mute you on its own.** While MicGate is muted, the
+> mic sends pure silence. After a few seconds Meet (and other web apps in
+> Chrome) decides your mic is broken, shows "can't pick up sound from your mic",
+> and turns on its own mute. When you unmute MicGate, also unmute in Meet
+> (⌘D). This can't be avoided at the device level without letting some sound
+> through.
+
 - Muted means muted for dictation too. Unmute before dictating.
+- Apps with automatic mic volume (like Zoom) nudge the volume up while you're
+  muted. MicGate ignores those nudges and restores your own level on unmute.
 - Some mics have no mute or volume control macOS can use. If so, the menu lists
   them under "Can't mute".
 - ⌘F5 from any keyboard is captured by MicGate (macOS normally uses it for

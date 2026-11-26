@@ -106,6 +106,24 @@ what their own mute buttons say, and they can't unmute it.
    before self-testing, and check real device state afterwards.
 7. **Red menu-bar icon.** `contentTintColor` on a template image was
    unreliable, so the code uses a palette-coloured, non-template SF Symbol.
+8. **Auto-volume apps fight the mute (Zoom unmute bug).** While muted, Zoom's
+   "automatically adjust microphone volume" keeps nudging the input volume up
+   (seen: 0 → 0.04, many times a second). Enforcement used to save each nudge as
+   the "real" volume, so unmuting restored 4% and Zoom heard nothing until
+   audio was rejoined.
+   - Fix: `Gate.savedThisMute`. The volume is saved once per mute; re-mutes never
+     overwrite it, and unmute always restores the saved level.
+   - The self-test simulates this (step 4b). It can fail if a live call app
+     changes the volume mid-test, so run it with no call open.
+9. **Google Meet auto-mutes you while MicGate is muted.** Device-level mute
+   gives exact digital silence; Chrome treats that as a broken mic, warns, and
+   mutes you in Meet. Not fixable at the device level without leaking audio
+   (a non-zero "mute" volume gets amplified by Chrome's auto-gain). A real fix
+   needs a virtual mic that emits faint noise while muted.
+10. **codesign "detritus not allowed".** Files under `~/Documents` can pick up
+   Finder/iCloud xattrs; `build.sh` now runs `xattr -cr` before signing. Two
+   keychain certs with the same name make `MICGATE_SIGN_IDENTITY` by name
+   ambiguous: pass the SHA-1 instead.
 
 ## 6. Build, install, test
 

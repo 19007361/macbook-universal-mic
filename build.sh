@@ -29,6 +29,7 @@ cp "$HERE/Info.plist" "$APP/Contents/Info.plist"
 # Accessibility. To keep that permission across rebuilds, sign with a stable identity:
 #   MICGATE_SIGN_IDENTITY="Apple Development: Your Name (TEAMID)" ./build.sh
 # (list yours with: security find-identity -v -p codesigning)
+xattr -cr "$APP"   # Finder/iCloud metadata makes codesign fail ("detritus not allowed")
 codesign --force --sign "${MICGATE_SIGN_IDENTITY:--}" --identifier local.micgate "$APP"
 
 echo "Built $APP"
